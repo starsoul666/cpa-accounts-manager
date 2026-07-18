@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Codex 批量导入</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <h1>Codex 批量导入</h1>
+          <p id="subtitle">CPA / sub2api 账号解析、Codex 额度检测、CLIProxyAPI 同步</p>
+        </div>
+      </header>
+
+      <section id="sourcePanel" class="source-band">
+        <div class="source-grid">
+          <label class="source-button">
+            <input id="fileInput" type="file" multiple accept=".json,.zip,application/json,application/zip">
+            上传 JSON / ZIP
+          </label>
+          <label class="source-button">
+            <input id="dirInput" type="file" multiple webkitdirectory>
+            选择本地目录
+          </label>
+          <label class="auth-dir">
+            <span>CLIProxyAPI auth 目录</span>
+            <input id="authDirInput" type="text" placeholder="~/.cli-proxy-api">
+          </label>
+          <button id="startBtn" class="primary">开始解析</button>
+          <button id="stopBtn" class="danger-button" disabled>停止解析</button>
+        </div>
+        <div id="fileFeedback" class="file-feedback">尚未选择文件</div>
+        <div class="signal-row">
+          <span>OAuth Refresh</span>
+          <span>Quota Probe</span>
+          <span>CPA Auth Sync</span>
+        </div>
+      </section>
+
+      <section class="progress-area">
+        <div class="progress-line">
+          <span id="phaseText">等待导入</span>
+          <strong id="countText">0/0</strong>
+        </div>
+        <div class="progress-track"><div id="progressBar" class="progress-fill"></div></div>
+        <p id="currentText">当前：-</p>
+      </section>
+
+      <section class="cards">
+        <div class="stat-card"><span>可导入</span><strong id="statImportable">0</strong></div>
+        <div class="stat-card"><span>异常</span><strong id="statAbnormal">0</strong></div>
+        <div class="stat-card"><span>已存在</span><strong id="statExists">0</strong></div>
+        <div class="stat-card"><span>无效账号</span><strong id="statInvalid">0</strong></div>
+      </section>
+
+      <section class="controls">
+        <div class="left-controls">
+          <span id="selectedText">已选 0/0</span>
+          <label class="switch"><input id="detectToggle" type="checkbox" checked><span></span>导入前检测账号</label>
+          <label class="switch"><input id="syncToggle" type="checkbox"><span></span>同步加入 API 服务</label>
+        </div>
+        <div class="button-row">
+          <button id="selectAllBtn" class="soft">选择全部账号</button>
+          <button id="selectNormalBtn" class="soft">选择正常账号</button>
+          <button id="clearSelectBtn" class="soft">取消选择</button>
+          <button id="importBtn" class="primary">导入选中账号</button>
+        </div>
+      </section>
+
+      <section class="tag-row">
+        <label>导入后批量打标</label>
+        <input id="tagsInput" type="text" placeholder="可选，多个标签用逗号或空格分隔">
+      </section>
+
+      <section id="list" class="account-list"></section>
+    </main>
+
+    <div id="toast" class="toast"></div>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

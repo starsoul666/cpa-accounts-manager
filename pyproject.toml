@@ -1,0 +1,9 @@
+[project]
+name = "cpa-accounts-manager"
+version = "0.2.0"
+description = "Codex CPA / sub2api account batch importer for CLIProxyAPI"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.uv]
+package = false
