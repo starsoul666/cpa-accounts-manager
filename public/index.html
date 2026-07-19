@@ -7,75 +7,145 @@
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
+    <div class="aurora" aria-hidden="true">
+      <span class="blob blob-a"></span>
+      <span class="blob blob-b"></span>
+      <span class="blob blob-c"></span>
+    </div>
+
     <main class="shell">
       <header class="topbar">
-        <div>
-          <h1>Codex 批量导入</h1>
-          <p id="subtitle">CPA / sub2api 账号解析、Codex 额度检测、CLIProxyAPI 同步</p>
+        <div class="brand">
+          <span class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M16 2.5 28 9.5v13L16 29.5 4 22.5v-13L16 2.5Z" stroke="url(#logoA)" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M16 9.5 22 13v6.5l-6 3.5-6-3.5V13l6-3.5Z" fill="url(#logoB)"/>
+              <defs>
+                <linearGradient id="logoA" x1="4" y1="2.5" x2="28" y2="29.5" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#67e8f9"/><stop offset="1" stop-color="#a78bfa"/>
+                </linearGradient>
+                <linearGradient id="logoB" x1="10" y1="9.5" x2="22" y2="23" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#22d3ee"/><stop offset="1" stop-color="#34d399"/>
+                </linearGradient>
+              </defs>
+            </svg>
+          </span>
+          <div>
+            <h1>Codex 批量导入</h1>
+            <p id="subtitle">CPA / sub2api 账号解析 · Codex 额度检测 · CLIProxyAPI 同步</p>
+          </div>
         </div>
+        <span class="topbar-badge">Batch Console</span>
       </header>
 
-      <section id="sourcePanel" class="source-band">
-        <div class="source-grid">
-          <label class="source-button">
-            <input id="fileInput" type="file" multiple accept=".json,.zip,application/json,application/zip">
-            上传 JSON / ZIP
-          </label>
-          <label class="source-button">
-            <input id="dirInput" type="file" multiple webkitdirectory>
-            选择本地目录
-          </label>
-          <label class="auth-dir">
-            <span>CLIProxyAPI auth 目录</span>
-            <input id="authDirInput" type="text" placeholder="~/.cli-proxy-api">
-          </label>
-          <button id="startBtn" class="primary">开始解析</button>
-          <button id="stopBtn" class="danger-button" disabled>停止解析</button>
-        </div>
-        <div id="fileFeedback" class="file-feedback">尚未选择文件</div>
-        <div class="signal-row">
-          <span>OAuth Refresh</span>
-          <span>Quota Probe</span>
-          <span>CPA Auth Sync</span>
-        </div>
-      </section>
+      <div class="workspace-layout">
+        <aside class="left-pane" aria-label="解析操作">
+          <section id="sourcePanel" class="source-band">
+            <div class="panel-heading">
+              <h2>解析操作</h2>
+              <span>Upload</span>
+            </div>
+            <div class="source-grid">
+              <label class="source-button">
+                <input id="fileInput" type="file" multiple accept=".json,.zip,application/json,application/zip">
+                <svg class="btn-icon" viewBox="0 0 20 20" fill="none"><path d="M10 13V3.5m0 0L6.5 7M10 3.5 13.5 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 13v2.2c0 1 .8 1.8 1.8 1.8h9.4c1 0 1.8-.8 1.8-1.8V13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                上传 JSON / ZIP
+              </label>
+              <label class="source-button">
+                <input id="dirInput" type="file" multiple webkitdirectory>
+                <svg class="btn-icon" viewBox="0 0 20 20" fill="none"><path d="M2.5 5.5c0-.83.67-1.5 1.5-1.5h3.34c.4 0 .78.16 1.06.44l1.12 1.12c.28.28.66.44 1.06.44H16c.83 0 1.5.67 1.5 1.5v7c0 .83-.67 1.5-1.5 1.5H4c-.83 0-1.5-.67-1.5-1.5v-9Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+                选择本地目录
+              </label>
+              <div id="fileFeedback" class="file-feedback">尚未选择文件</div>
+              <label class="auth-dir">
+                <span>CLIProxyAPI auth 目录</span>
+                <input id="authDirInput" type="text" placeholder="~/.cli-proxy-api">
+              </label>
+              <label class="auth-dir">
+                <span>本次处理账号上限</span>
+                <input id="accountLimitInput" type="text" inputmode="numeric" placeholder="500">
+              </label>
+              <label class="switch"><input id="detectToggle" type="checkbox" checked><span></span>导入前检测账号</label>
+              <label class="switch"><input id="syncToggle" type="checkbox"><span></span>同步加入 API 服务</label>
+              <div class="parse-actions">
+                <button id="startBtn" class="primary">开始解析</button>
+                <button id="stopBtn" class="danger-button" disabled>停止解析</button>
+              </div>
+            </div>
+            <div class="signal-row">
+              <span><i class="dot"></i>OAuth Refresh</span>
+              <span><i class="dot"></i>Quota Probe</span>
+              <span><i class="dot"></i>CPA Auth Sync</span>
+            </div>
+          </section>
+        </aside>
 
-      <section class="progress-area">
-        <div class="progress-line">
-          <span id="phaseText">等待导入</span>
-          <strong id="countText">0/0</strong>
-        </div>
-        <div class="progress-track"><div id="progressBar" class="progress-fill"></div></div>
-        <p id="currentText">当前：-</p>
-      </section>
+        <section class="right-pane" aria-label="解析结果">
+          <section class="progress-area">
+            <div class="panel-heading">
+              <h2>解析进度</h2>
+              <span id="phaseText">等待导入</span>
+            </div>
+            <div class="progress-line">
+              <span class="progress-nums">
+                <strong id="countText">0/0</strong>
+                <em id="progressPct">0%</em>
+              </span>
+            </div>
+            <div class="progress-track"><div id="progressBar" class="progress-fill"></div></div>
+            <p id="currentText">当前：-</p>
+          </section>
 
-      <section class="cards">
-        <div class="stat-card"><span>可导入</span><strong id="statImportable">0</strong></div>
-        <div class="stat-card"><span>异常</span><strong id="statAbnormal">0</strong></div>
-        <div class="stat-card"><span>已存在</span><strong id="statExists">0</strong></div>
-        <div class="stat-card"><span>无效账号</span><strong id="statInvalid">0</strong></div>
-      </section>
+          <section class="cards">
+            <div class="stat-card stat-green">
+              <span class="stat-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span class="stat-label">可导入</span>
+              <strong id="statImportable">0</strong>
+            </div>
+            <div class="stat-card stat-amber">
+              <span class="stat-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M12 8v5m0 3.5v.01M10.3 3.9 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span class="stat-label">异常</span>
+              <strong id="statAbnormal">0</strong>
+            </div>
+            <div class="stat-card stat-blue">
+              <span class="stat-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="6" rx="7.5" ry="3" stroke="currentColor" stroke-width="2"/><path d="M4.5 6v12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6" stroke="currentColor" stroke-width="2"/><path d="M4.5 12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3" stroke="currentColor" stroke-width="2"/></svg>
+              </span>
+              <span class="stat-label">已存在</span>
+              <strong id="statExists">0</strong>
+            </div>
+            <div class="stat-card stat-red">
+              <span class="stat-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2"/><path d="m9 9 6 6m0-6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              </span>
+              <span class="stat-label">无效账号</span>
+              <strong id="statInvalid">0</strong>
+            </div>
+          </section>
 
-      <section class="controls">
-        <div class="left-controls">
-          <span id="selectedText">已选 0/0</span>
-          <label class="switch"><input id="detectToggle" type="checkbox" checked><span></span>导入前检测账号</label>
-          <label class="switch"><input id="syncToggle" type="checkbox"><span></span>同步加入 API 服务</label>
-        </div>
-        <div class="button-row">
-          <button id="selectAllBtn" class="soft">选择全部账号</button>
-          <button id="selectNormalBtn" class="soft">选择正常账号</button>
-          <button id="clearSelectBtn" class="soft">取消选择</button>
-          <button id="importBtn" class="primary">导入选中账号</button>
-        </div>
-      </section>
+          <section class="controls">
+            <div class="left-controls">
+              <span id="selectedText">已选 0/0</span>
+              <label class="tag-row">
+                <span>导入后批量打标</span>
+                <input id="tagsInput" type="text" placeholder="可选，多个标签用逗号或空格分隔">
+              </label>
+            </div>
+            <div class="button-row">
+              <button id="selectAllBtn" class="soft">选择全部账号</button>
+              <button id="selectNormalBtn" class="soft">选择正常账号</button>
+              <button id="clearSelectBtn" class="soft">取消选择</button>
+              <button id="importBtn" class="primary">导入选中账号</button>
+            </div>
+          </section>
 
-      <section class="tag-row">
-        <label>导入后批量打标</label>
-        <input id="tagsInput" type="text" placeholder="可选，多个标签用逗号或空格分隔">
-      </section>
-
-      <section id="list" class="account-list"></section>
+          <section id="list" class="account-list"></section>
+        </section>
+      </div>
     </main>
 
     <div id="toast" class="toast"></div>

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+from email.parser import BytesParser
+from email.policy import default as email_default_policy
 import hashlib
 import json
 import os
@@ -24,6 +26,8 @@ HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "4173"))
 DEFAULT_AUTH_DIR = os.environ.get("CLIPROXY_AUTH_DIR", "~/.cli-proxy-api")
 MAX_BODY_BYTES = int(os.environ.get("MAX_BODY_MB", "512")) * 1024 * 1024
+DEFAULT_ROW_LIMIT = int(os.environ.get("ROW_PREVIEW_LIMIT", "500"))
+DEFAULT_ACCOUNT_LIMIT = int(os.environ.get("ACCOUNT_PROCESS_LIMIT", "500"))
 CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 TOKEN_URL = "https://auth.openai.com/oauth/token"
 CODEX_RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses"
@@ -305,25 +309,39 @@ def normalize_cpa_codex_record(record: Any, source_name: str, index: int = 0) ->
     return strip_unavailable(out)
 
 
-def parse_json_accounts(document: Any, source_name: str) -> list[dict[str, Any]]:
+def parse_account_limit(options: dict[str, Any]) -> int:
+    raw = options.get("accountLimit", DEFAULT_ACCOUNT_LIMIT)
+    if isinstance(raw, str) and raw.strip().lower() in {"", "default"}:
+        return max(0, DEFAULT_ACCOUNT_LIMIT)
+    if isinstance(raw, str) and raw.strip().lower() in {"0", "all", "unlimited", "none"}:
+        return 0
+    try:
+        return max(0, int(raw))
+    except Exception:
+        return max(0, DEFAULT_ACCOUNT_LIMIT)
+
+
+def parse_json_accounts(document: Any, source_name: str, limit: int = 0) -> tuple[list[dict[str, Any]], int]:
     sub2api_accounts = get_sub2api_accounts(document)
     if sub2api_accounts is not None:
         out = []
-        for index, account in enumerate(sub2api_accounts):
+        accounts = sub2api_accounts[:limit] if limit else sub2api_accounts
+        for index, account in enumerate(accounts):
             try:
                 out.append({"ok": True, "sourceType": "sub2api", "cpa": convert_sub2api_codex_account(account, source_name, index)})
             except Exception as error:
                 out.append({"ok": False, "sourceType": "sub2api", "label": entry_label(account, index), "error": str(error)})
-        return out
+        return out, max(0, len(sub2api_accounts) - len(accounts))
     if isinstance(document, list):
         out = []
-        for index, record in enumerate(document):
+        records = document[:limit] if limit else document
+        for index, record in enumerate(records):
             try:
                 out.append({"ok": True, "sourceType": "cpa", "cpa": normalize_cpa_codex_record(record, source_name, index)})
             except Exception as error:
                 out.append({"ok": False, "sourceType": "cpa", "label": f"record[{index}]", "error": str(error)})
-        return out
-    return [{"ok": True, "sourceType": "cpa", "cpa": normalize_cpa_codex_record(document, source_name, 0)}]
+        return out, max(0, len(document) - len(records))
+    return [{"ok": True, "sourceType": "cpa", "cpa": normalize_cpa_codex_record(document, source_name, 0)}], 0
 
 
 def row_key_for_cpa(cpa: dict[str, Any]) -> str:
@@ -352,19 +370,24 @@ def read_existing_fingerprints(auth_dir: Path) -> set[str]:
     return result
 
 
-def decode_uploaded_files(files: list[dict[str, Any]]) -> list[dict[str, str]]:
-    decoded = []
+def iter_uploaded_json_files(files: list[dict[str, Any]]):
     for file in files or []:
         name = str(file.get("name") or file.get("path") or "uploaded.json")
-        raw = base64.b64decode(str(file.get("contentBase64") or ""))
+        raw = file.get("contentBytes")
+        if not isinstance(raw, bytes):
+            raw = base64.b64decode(str(file.get("contentBase64") or ""))
         if name.lower().endswith(".zip"):
             with zipfile.ZipFile(BytesIO(raw)) as archive:
                 for info in archive.infolist():
                     if info.is_dir() or not info.filename.lower().endswith(".json"):
                         continue
-                    decoded.append({"name": f"{name}/{info.filename}", "text": archive.read(info).decode()})
+                    yield {"name": f"{name}/{info.filename}", "text": archive.read(info).decode()}
         elif name.lower().endswith(".json"):
-            decoded.append({"name": name, "text": raw.decode()})
+            yield {"name": name, "text": raw.decode()}
+
+
+def decode_uploaded_files(files: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return list(iter_uploaded_json_files(files))
     return decoded
 
 
@@ -393,13 +416,15 @@ class Job:
     progress: int = 0
     total: int = 0
     current: str = ""
+    notice: str = ""
     rows: list[dict[str, Any]] = field(default_factory=list)
     error: str = ""
     cancel_requested: bool = False
     created_at: str = field(default_factory=now_iso)
     updated_at: str = field(default_factory=now_iso)
 
-    def serialize(self) -> dict[str, Any]:
+    def serialize(self, row_limit: int = DEFAULT_ROW_LIMIT) -> dict[str, Any]:
+        visible_rows = self.rows[:max(0, row_limit)]
         return {
             "id": self.id,
             "state": self.state,
@@ -407,14 +432,21 @@ class Job:
             "progress": self.progress,
             "total": self.total,
             "current": self.current,
+            "notice": self.notice,
             "selected": len([row for row in self.rows if row.get("selected")]),
             "stats": stats_for_rows(self.rows),
-            "rows": self.rows,
+            "rows": [serialize_row(row) for row in visible_rows],
+            "rowCount": len(self.rows),
+            "rowLimit": row_limit,
             "error": self.error,
             "authDir": self.auth_dir,
             "createdAt": self.created_at,
             "updatedAt": self.updated_at,
         }
+
+
+def serialize_row(row: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in row.items() if key != "cpa"}
 
 
 def make_row(cpa: dict[str, Any], source_name: str, source_type: str, status: str, message: str, existing: bool = False) -> dict[str, Any]:
@@ -596,11 +628,14 @@ def import_rows(job: Job, ids: list[str], tags: str = "") -> dict[str, Any]:
 def run_job(job: Job, files: list[dict[str, Any]], options: dict[str, Any]) -> None:
     try:
         job.phase = "解析文件"
-        json_files = decode_uploaded_files(files)
+        account_limit = parse_account_limit(options)
+        processed_accounts = 0
+        skipped_accounts = 0
+        stopped_by_limit = False
         existing = read_existing_fingerprints(Path(job.auth_dir))
         seen: set[str] = set()
 
-        for file in json_files:
+        for file in iter_uploaded_json_files(files):
             if job.cancel_requested:
                 mark_job_cancelled(job)
                 return
@@ -620,7 +655,14 @@ def run_job(job: Job, files: list[dict[str, Any]], options: dict[str, Any]) -> N
                 })
                 continue
 
-            for item in parse_json_accounts(parsed, file["name"]):
+            remaining = max(0, account_limit - processed_accounts) if account_limit else 0
+            if account_limit and remaining <= 0:
+                stopped_by_limit = True
+                break
+            items, skipped = parse_json_accounts(parsed, file["name"], remaining)
+            processed_accounts += len(items)
+            skipped_accounts += skipped
+            for item in items:
                 if job.cancel_requested:
                     mark_job_cancelled(job)
                     return
@@ -652,7 +694,14 @@ def run_job(job: Job, files: list[dict[str, Any]], options: dict[str, Any]) -> N
                 seen.add(row_id)
                 job.rows.append(make_row(cpa, file["name"], item["sourceType"], "checking" if options.get("detect") else "pending", "等待检测" if options.get("detect") else "未检测，可导入"))
             job.total = len(job.rows)
+            if account_limit and processed_accounts >= account_limit:
+                stopped_by_limit = True
+                break
             job.updated_at = now_iso()
+
+        if stopped_by_limit:
+            skipped_text = f"，当前文件内跳过 {skipped_accounts} 个账号" if skipped_accounts else ""
+            job.notice = f"已按上限处理前 {account_limit} 个账号{skipped_text}，后续账号未处理"
 
         if not job.rows:
             job.state = "done"
@@ -750,12 +799,50 @@ class Handler(SimpleHTTPRequestHandler):
         raw = self.rfile.read(length) if length else b"{}"
         return json.loads(raw.decode() or "{}")
 
+    def read_multipart_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length") or "0")
+        if length > MAX_BODY_BYTES:
+            raise ValueError(f"请求体超过限制 {MAX_BODY_BYTES} bytes")
+        content_type = self.headers.get("Content-Type") or ""
+        raw = self.rfile.read(length) if length else b""
+        message = BytesParser(policy=email_default_policy).parsebytes(
+            f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode() + raw
+        )
+        files = []
+        options: dict[str, Any] = {}
+        if not message.is_multipart():
+            raise ValueError("multipart 请求格式不正确")
+        for part in message.iter_parts():
+            disposition = part.get_content_disposition()
+            if disposition != "form-data":
+                continue
+            field_name = part.get_param("name", header="content-disposition")
+            file_name = part.get_filename()
+            payload = part.get_payload(decode=True) or b""
+            if field_name == "options":
+                options = json.loads(payload.decode() or "{}")
+            elif field_name == "files" and file_name:
+                files.append({
+                    "name": file_name,
+                    "type": part.get_content_type(),
+                    "size": len(payload),
+                    "contentBytes": payload,
+                })
+        return {"files": files, "options": options}
+
+    def read_job_body(self) -> dict[str, Any]:
+        content_type = self.headers.get("Content-Type") or ""
+        if content_type.lower().startswith("multipart/form-data"):
+            return self.read_multipart_body()
+        body = self.read_json_body()
+        return body if isinstance(body, dict) else {}
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/config":
             auth_dir = Path(resolve_home(DEFAULT_AUTH_DIR))
             count = len(list(auth_dir.glob("*.json"))) if auth_dir.exists() else 0
-            self.send_json(200, {"authDir": str(auth_dir), "exists": auth_dir.exists(), "fileCount": count})
+            self.send_json(200, {"authDir": str(auth_dir), "exists": auth_dir.exists(), "fileCount": count, "accountLimit": DEFAULT_ACCOUNT_LIMIT})
             return
         match = re.fullmatch(r"/api/jobs/([^/]+)", parsed.path)
         if match:
@@ -781,7 +868,7 @@ class Handler(SimpleHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         try:
             if parsed.path == "/api/jobs":
-                body = self.read_json_body()
+                body = self.read_job_body()
                 auth_dir = resolve_home(((body.get("options") or {}).get("authDir")) if isinstance(body, dict) else None)
                 job_id = sha256_prefix(f"{time.time()}:{os.urandom(8).hex()}", 12)
                 job = Job(id=job_id, auth_dir=auth_dir)
@@ -821,8 +908,36 @@ class Handler(SimpleHTTPRequestHandler):
                     if not job:
                         self.send_json(404, {"error": "job not found"})
                         return
-                    result = import_rows(job, body.get("ids") or [], body.get("tags") or "")
+                    ids = body.get("ids") or []
+                    if body.get("mode") == "selected":
+                        ids = [row["id"] for row in job.rows if row.get("selected")]
+                    result = import_rows(job, ids, body.get("tags") or "")
                     payload = {**result, "job": job.serialize()}
+                self.send_json(200, payload)
+                return
+
+            row_select_match = re.fullmatch(r"/api/jobs/([^/]+)/rows/([^/]+)/select", parsed.path)
+            if row_select_match:
+                body = self.read_json_body()
+                with jobs_lock:
+                    job = jobs.get(row_select_match.group(1))
+                    if not job:
+                        self.send_json(404, {"error": "job not found"})
+                        return
+                    row_id = urllib.parse.unquote(row_select_match.group(2))
+                    changed = False
+                    for row in job.rows:
+                        if row.get("id") != row_id:
+                            continue
+                        if row.get("status") not in {"invalid", "abnormal", "exists", "imported", "checking"}:
+                            row["selected"] = bool(body.get("selected"))
+                            changed = True
+                        break
+                    if not changed:
+                        self.send_json(404, {"error": "row not selectable"})
+                        return
+                    job.updated_at = now_iso()
+                    payload = job.serialize()
                 self.send_json(200, payload)
                 return
 

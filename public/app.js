@@ -11,6 +11,7 @@ const els = {
   fileInput: $("fileInput"),
   dirInput: $("dirInput"),
   authDirInput: $("authDirInput"),
+  accountLimitInput: $("accountLimitInput"),
   startBtn: $("startBtn"),
   stopBtn: $("stopBtn"),
   fileFeedback: $("fileFeedback"),
@@ -18,6 +19,7 @@ const els = {
   syncToggle: $("syncToggle"),
   phaseText: $("phaseText"),
   countText: $("countText"),
+  progressPct: $("progressPct"),
   progressBar: $("progressBar"),
   currentText: $("currentText"),
   statImportable: $("statImportable"),
@@ -69,22 +71,6 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-async function fileToPayload(file) {
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
-  }
-  return {
-    name: file.webkitRelativePath || file.name,
-    type: file.type,
-    size: file.size,
-    contentBase64: btoa(binary),
-  };
-}
-
 function addFiles(fileList) {
   const incoming = Array.from(fileList || []).filter((file) => /\.(json|zip)$/i.test(file.name));
   const seen = new Set(state.files.map((file) => `${file.webkitRelativePath || file.name}:${file.size}`));
@@ -122,10 +108,12 @@ function render(job) {
   const total = job?.total || 0;
   const progress = job?.progress || 0;
   const percent = total ? Math.min(100, Math.round((progress / total) * 100)) : 0;
+  const currentText = job?.current ? `当前：${job.current}` : (job?.notice ? `提示：${job.notice}` : "当前：-");
   els.phaseText.textContent = job?.phase || "等待导入";
   els.countText.textContent = `${progress}/${total}`;
+  els.progressPct.textContent = `${percent}%`;
   els.progressBar.style.width = `${percent}%`;
-  els.currentText.textContent = `当前：${job?.current || "-"}`;
+  els.currentText.textContent = currentText;
   els.statImportable.textContent = job?.stats?.importable || 0;
   els.statAbnormal.textContent = job?.stats?.abnormal || 0;
   els.statExists.textContent = job?.stats?.exists || 0;
@@ -163,9 +151,10 @@ function render(job) {
 }
 
 async function api(path, options = {}) {
+  const isFormData = options.body instanceof FormData;
   const response = await fetch(path, {
     ...options,
-    headers: {
+    headers: isFormData ? (options.headers || {}) : {
       "Content-Type": "application/json",
       ...(options.headers || {}),
     },
@@ -194,21 +183,22 @@ async function startScan() {
   }
   els.startBtn.disabled = true;
   els.stopBtn.disabled = false;
-  els.startBtn.textContent = "读取文件中";
+  els.startBtn.textContent = "上传文件中";
   try {
-    const files = [];
-    for (const file of state.files) files.push(await fileToPayload(file));
+    const form = new FormData();
+    form.append("options", JSON.stringify({
+      detect: els.detectToggle.checked,
+      sync: els.syncToggle.checked,
+      tags: els.tagsInput.value,
+      authDir: els.authDirInput.value.trim(),
+      accountLimit: els.accountLimitInput.value.trim(),
+    }));
+    for (const file of state.files) {
+      form.append("files", file, file.webkitRelativePath || file.name);
+    }
     const result = await api("/api/jobs", {
       method: "POST",
-      body: JSON.stringify({
-        files,
-        options: {
-          detect: els.detectToggle.checked,
-          sync: els.syncToggle.checked,
-          tags: els.tagsInput.value,
-          authDir: els.authDirInput.value.trim(),
-        },
-      }),
+      body: form,
     });
     state.jobId = result.id;
     clearTimeout(state.pollTimer);
@@ -294,8 +284,10 @@ async function init() {
   try {
     const config = await api("/api/config");
     els.authDirInput.value = config.authDir;
+    els.accountLimitInput.value = String(config.accountLimit || 500);
   } catch {
     els.authDirInput.value = "~/.cli-proxy-api";
+    els.accountLimitInput.value = "500";
   }
 }
 
